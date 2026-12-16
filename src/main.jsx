@@ -102,7 +102,7 @@ function App() {
     <main className="shell">
       <section className="intro"><p className="eyebrow">Demo de portfolio · v0.4.0-rc.1</p><h1>De la solicitud a la orden</h1><p>Compará cotizaciones, revisá la política y registrá una decisión humana. No se realizan compras reales.</p></section>
       {error && <p role="alert" className="feedback err">{error}</p>}{message && <p role="status" className="feedback">{message}</p>}
-      {!auth ? <p>Cargando sesión…</p> : !role ? <section className="panel login"><h2>Ingresá al tablero</h2><p>{auth.mode==='demo'?'Usá dos identidades ficticias para recorrer el flujo sin credenciales.':'Iniciá sesión con tu cuenta de Google habilitada.'}</p>
+      {!auth ? (error ? <button className="quiet" onClick={() => window.location.reload()}>Reintentar</button> : <p>Cargando sesión…</p>) : !role ? <section className="panel login"><h2>Ingresá al tablero</h2><p>{auth.mode==='demo'?'Usá dos identidades ficticias para recorrer el flujo sin credenciales.':'Iniciá sesión con tu cuenta de Google habilitada.'}</p>
         <div className="actions">{auth.mode==='demo'?<><button disabled={busy} onClick={()=>run(()=>login('buyer'))}>Entrar como comprador</button><button className="quiet" disabled={busy} onClick={()=>run(()=>login('approver'))}>Entrar como aprobador</button></>:<a className="button" href="/api/auth/google">Continuar con Google</a>}</div>
       </section> : <div className="workspace">
         <aside>

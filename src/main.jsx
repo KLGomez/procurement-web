@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import { accountLabel, auditLabel } from './audit.mjs';
 
 const statusLabels = {
   AWAITING_APPROVAL: 'Pendiente de aprobación', NO_ELIGIBLE_QUOTE: 'Sin cotización apta',
@@ -26,7 +27,11 @@ async function api(path, options = {}) {
     ...(options.body !== undefined && { headers: {'Content-Type': 'application/json'}, body: JSON.stringify(options.body) }),
     signal: options.signal,
   });
-  const result = await r.json();
+  const result = await r.json().catch(() => {
+    throw new Error(options.body === undefined
+      ? 'El servicio tarda en responder. Volvé a intentar en un momento.'
+      : 'No se pudo confirmar la operación. Actualizá el tablero antes de repetirla.');
+  });
   if (!r.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Revisá los datos e intentá de nuevo.');
   return result;
 }
@@ -37,11 +42,21 @@ function App() {
   const [spend, setSpend] = useState([]);
   const [selected, setSelected] = useState('');
   const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const busy = running || loading;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const role = auth?.user?.role;
   const current = records.find(r => r.id === selected) ?? records[0];
+
+  const waiting = busy || (!auth && !error);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setSlow(true), 3000);
+    return () => { clearTimeout(timer); setSlow(false); };
+  }, [waiting]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -51,24 +66,26 @@ function App() {
   useEffect(() => {
     if (!auth?.user) return;
     const controller = new AbortController();
-    Promise.all([api('/api/requests',{signal:controller.signal}),api('/api/spend',{signal:controller.signal})])
-      .then(([next,total])=>{setRecords(next);setSpend(total);})
-      .catch(e=>{if(e.name!=='AbortError')setError(e.message);});
+    setLoading(true);
+    api('/api/dashboard', {signal:controller.signal})
+      .then(data => { setRecords(data.records); setSpend(data.spend); })
+      .catch(e => { if (e.name !== 'AbortError') setError(e.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [auth?.user]);
   useEffect(() => { setReason(''); }, [current?.id]);
 
   async function run(action) {
-    setBusy(true); setError(''); setMessage('');
-    try { await action(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    setRunning(true); setError(''); setMessage('');
+    try { await action(); } catch (e) { setError(e.message); } finally { setRunning(false); }
   }
   function update(record) {
     setRecords(before => [record, ...before.filter(r => r.id !== record.id)]);
     setSelected(record.id);
   }
   async function refresh() {
-    const [next,total] = await Promise.all([api('/api/requests'),api('/api/spend')]);
-    setRecords(next); setSpend(total);
+    const data = await api('/api/dashboard');
+    setRecords(data.records); setSpend(data.spend);
   }
   async function login(roleName) {
     setAuth(await api('/api/auth/demo', {body:{role:roleName}}));
@@ -97,10 +114,11 @@ function App() {
   return <>
     <header className="mast"><div className="shell top">
       <div className="brand"><span aria-hidden="true">▦</span><div>Compras <small>ORQUESTADOR</small></div></div>
-      <div className="actions"><span className="pill simulation">Simulación</span>{role && <><span className="identity">{auth.user.name} · {role === 'buyer' ? 'Comprador' : 'Aprobador'}</span><button className="quiet" disabled={busy} onClick={()=>run(logout)}>Cerrar sesión</button></>}</div>
+      <div className="actions"><span className="pill simulation">Simulación</span>{role && <><span className="identity">{accountLabel(role, auth.user.id, auth.user.name)}</span><button className="quiet" disabled={busy} onClick={()=>run(logout)}>Cerrar sesión</button></>}</div>
     </div></header>
     <main className="shell">
       <section className="intro"><p className="eyebrow">Demo de portfolio · v0.4.0-rc.1</p><h1>De la solicitud a la orden</h1><p>Compará cotizaciones, revisá la política y registrá una decisión humana. No se realizan compras reales.</p></section>
+      {slow && waiting && <p className="feedback" role="status">El servicio se está activando. Puede tardar cerca de un minuto. No hace falta repetir la acción.</p>}
       {error && <p role="alert" className="feedback err">{error}</p>}{message && <p role="status" className="feedback">{message}</p>}
       {!auth ? (error ? <button className="quiet" onClick={() => window.location.reload()}>Reintentar</button> : <p>Cargando sesión…</p>) : !role ? <section className="panel login"><h2>Ingresá al tablero</h2><p>{auth.mode==='demo'?'Usá dos identidades ficticias para recorrer el flujo sin credenciales.':'Iniciá sesión con tu cuenta de Google habilitada.'}</p>
         <div className="actions">{auth.mode==='demo'?<><button disabled={busy} onClick={()=>run(()=>login('buyer'))}>Entrar como comprador</button><button className="quiet" disabled={busy} onClick={()=>run(()=>login('approver'))}>Entrar como aprobador</button></>:<a className="button" href="/api/auth/google">Continuar con Google</a>}</div>
@@ -112,7 +130,7 @@ function App() {
             <label>Plazo (días)<input name="days" type="number" required min="1" max="365" defaultValue="10"/></label></div>
             <button disabled={busy}>Comparar cotizaciones</button>
           </form></section>}
-          <section className="panel"><div className="split"><h2>Solicitudes</h2><button className="quiet refresh" disabled={busy} onClick={()=>run(refresh)}>Actualizar</button></div>{!records.length ? <p>No hay solicitudes visibles.</p> : <ul className="record-list">{records.map(r=><li key={r.id}><button className="record" aria-pressed={r.id===current?.id} onClick={()=>{setSelected(r.id);setError('');setMessage('');}}><strong>{r.request.quantity} {r.request.item}</strong><span>{statusLabels[r.status]}</span><small>{r.id.slice(0,8)}</small></button></li>)}</ul>}</section>
+          <section className="panel"><div className="split"><h2>Solicitudes</h2><button className="quiet refresh" disabled={busy} onClick={()=>run(refresh)}>Actualizar</button></div>{loading ? <p>Cargando solicitudes…</p> : !records.length ? <p>No hay solicitudes visibles.</p> : <ul className="record-list">{records.map(r=><li key={r.id}><button className="record" aria-pressed={r.id===current?.id} onClick={()=>{setSelected(r.id);setError('');setMessage('');}}><strong>{r.request.quantity} {r.request.item}</strong><span>{statusLabels[r.status]}</span><small>{r.id.slice(0,8)}</small></button></li>)}</ul>}</section>
         </aside>
         <div className="detail">
           {current ? <>
@@ -128,7 +146,7 @@ function App() {
               {current.order && <div className="order"><strong>Orden simulada · {current.order.supplier}</strong><span>{usd(current.order.total_cents)}</span><code>{current.order.id}</code></div>}
               {['REJECTED','NO_ELIGIBLE_QUOTE'].includes(current.status) && <p>Este caso terminó sin orden.</p>}
             </section>
-            <section className="panel"><p className="eyebrow">04 · AUDITORÍA</p><h2>Historial del flujo</h2><ol className="timeline">{current.events.map(e=><li key={e.event}><strong>{eventLabels[e.event]??e.event}</strong><span>{e.actor} · {date(e.at)}</span>{e.reason&&<span>{e.reason}</span>}</li>)}</ol></section>
+            <section className="panel"><p className="eyebrow">04 · AUDITORÍA</p><h2>Historial del flujo</h2><ol className="timeline">{current.events.map(e=><li key={e.event}><strong>{eventLabels[e.event]??e.event}</strong><span>{auditLabel(e, current.requested_by)} · {date(e.at)}</span>{e.reason&&<span>{e.reason}</span>}</li>)}</ol></section>
           </> : <section className="panel placeholder"><h2>Tu flujo está listo para empezar</h2><p>{role==='buyer'?'Creá una solicitud para comparar ofertas.':'Cuando un comprador envíe una solicitud, aparecerá acá al actualizar el tablero.'}</p></section>}
           <section className="panel"><p className="eyebrow">DATOS · DUCKDB</p><h2>Gasto simulado por proveedor</h2>{!spend.length?<p>Todavía no hay órdenes visibles.</p>:<ul className="quote-list">{spend.map(x=><li key={x.supplier}><strong>{x.supplier}</strong><span>{x.orders} orden(es) · {usd(x.total_cents)}</span></li>)}</ul>}</section>
         </div>

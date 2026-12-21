@@ -16,7 +16,7 @@ const reasonLabels = {
   delivery_deadline: 'Excede el plazo',
   budget_exceeded: 'Excede el presupuesto',
 };
-const usd = cents => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'USD', currencyDisplay: 'code' }).format(cents / 100);
+const money = (cents, currency = 'USD') => new Intl.NumberFormat('es-AR', { style: 'currency', currency, currencyDisplay: 'code' }).format(cents / 100);
 const date = value => new Intl.DateTimeFormat('es-AR', { dateStyle:'short', timeStyle:'short' }).format(new Date(value));
 const requestPath = id => '/api/requests/' + encodeURIComponent(id);
 
@@ -117,7 +117,7 @@ function App() {
       <div className="actions"><span className="pill simulation">Simulación</span>{role && <><span className="identity">{accountLabel(role, auth.user.id, auth.user.name)}</span><button className="quiet" disabled={busy} onClick={()=>run(logout)}>Cerrar sesión</button></>}</div>
     </div></header>
     <main className="shell">
-      <section className="intro"><p className="eyebrow">Demo de portfolio · v0.4.0-rc.1</p><h1>De la solicitud a la orden</h1><p>Compará cotizaciones, revisá la política y registrá una decisión humana. No se realizan compras reales.</p></section>
+      <section className="intro"><p className="eyebrow">Demo de portfolio · v0.5.0</p><h1>De la solicitud a la orden</h1><p>Compará cotizaciones, revisá la política y registrá una decisión humana. No se realizan compras reales.</p></section>
       {slow && waiting && <p className="feedback" role="status">El servicio se está activando. Puede tardar cerca de un minuto. No hace falta repetir la acción.</p>}
       {error && <p role="alert" className="feedback err">{error}</p>}{message && <p role="status" className="feedback">{message}</p>}
       {!auth ? (error ? <button className="quiet" onClick={() => window.location.reload()}>Reintentar</button> : <p>Cargando sesión…</p>) : !role ? <section className="panel login"><h2>Ingresá al tablero</h2><p>{auth.mode==='demo'?'Usá dos identidades ficticias para recorrer el flujo sin credenciales.':'Iniciá sesión con tu cuenta de Google habilitada.'}</p>
@@ -136,19 +136,19 @@ function App() {
           {current ? <>
             <section className="panel" aria-labelledby="case-title">
               <div className="split"><div><p className="eyebrow">02 · COMPARACIÓN</p><h2 id="case-title">{current.request.quantity} {current.request.item}</h2></div><span className="pill">{statusLabels[current.status]}</span></div>
-              <p>Presupuesto: <strong>{usd(current.request.budget_cents)}</strong> · Entrega máxima: <strong>{current.request.max_delivery_days} días</strong></p>
-              <div className="quotes">{current.quotes.map(q=><article className={q.supplier===current.recommendation?.supplier?'quote recommended':'quote'} key={q.supplier}><div><h3>{q.supplier}</h3><span>{usd(q.total_cents)} · {q.delivery_days} días</span></div><span className="quote-note">{q.exclusions.length?q.exclusions.map(e=>reasonLabels[e]??e).join(' · '):q.supplier===current.recommendation?.supplier?'Recomendado':'Cumple política'}</span></article>)}</div>
+              <p>Presupuesto: <strong>{money(current.request.budget_cents)}</strong> · Entrega máxima: <strong>{current.request.max_delivery_days} días</strong></p>
+              <div className="quotes">{current.quotes.map(q=><article className={q.supplier===current.recommendation?.supplier?'quote recommended':'quote'} key={q.supplier}><div><h3>{q.supplier}</h3><span>{money(q.total_cents, q.currency)} · {q.delivery_days} días</span></div><span className="quote-note">{q.exclusions.length?q.exclusions.map(e=>reasonLabels[e]??e).join(' · '):q.supplier===current.recommendation?.supplier?'Recomendado':'Cumple política'}</span></article>)}</div>
               {!current.recommendation && <p>Ningún proveedor cumple la política. No se puede emitir una orden.</p>}
             </section>
             <section className="panel" aria-labelledby="review-title"><p className="eyebrow">03 · REVISIÓN HUMANA</p><h2 id="review-title">Decisión y orden</h2>
-              {current.status==='AWAITING_APPROVAL' && (role==='approver' ? <><label>Motivo de la decisión<textarea value={reason} onChange={e=>setReason(e.target.value)} maxLength={300} rows="2"/></label><div className="actions"><button disabled={busy||!reason.trim()} onClick={()=>run(()=>decide(true))}>Aprobar</button><button className="quiet" disabled={busy||!reason.trim()} onClick={()=>run(()=>decide(false))}>Rechazar</button></div></> : <p>Esperando la decisión de otra persona. En modo demo, cerrá sesión y entrá como aprobador.</p>)}
+              {current.status==='AWAITING_APPROVAL' && (role==='approver' ? <><label>Motivo de la decisión<textarea value={reason} onChange={e=>setReason(e.target.value)} maxLength={300} rows="2"/></label><div className="actions"><button disabled={busy||!reason.trim()} onClick={()=>run(()=>decide(true))}>Aprobar</button><button className="quiet" disabled={busy||!reason.trim()} onClick={()=>run(()=>decide(false))}>Rechazar</button></div></> : <p>Esperando la decisión de otra persona.{auth.mode === 'demo' ? ' En modo demo, cerrá sesión y entrá como aprobador.' : ''}</p>)}
               {current.status==='APPROVED' && (role==='buyer' ? <button disabled={busy} onClick={()=>run(issue)}>Emitir orden simulada</button> : <p>La solicitud ya está aprobada. La orden la emite el comprador.</p>)}
-              {current.order && <div className="order"><strong>Orden simulada · {current.order.supplier}</strong><span>{usd(current.order.total_cents)}</span><code>{current.order.id}</code></div>}
+              {current.order && <div className="order"><strong>Orden simulada · {current.order.supplier}</strong><span>{money(current.order.total_cents, current.order.currency)}</span><code>{current.order.id}</code></div>}
               {['REJECTED','NO_ELIGIBLE_QUOTE'].includes(current.status) && <p>Este caso terminó sin orden.</p>}
             </section>
-            <section className="panel"><p className="eyebrow">04 · AUDITORÍA</p><h2>Historial del flujo</h2><ol className="timeline">{current.events.map(e=><li key={e.event}><strong>{eventLabels[e.event]??e.event}</strong><span>{auditLabel(e, current.requested_by)} · {date(e.at)}</span>{e.reason&&<span>{e.reason}</span>}</li>)}</ol></section>
+            <section className="panel"><p className="eyebrow">04 · AUDITORÍA</p><h2>Historial del flujo</h2><ol className="timeline">{current.events.map(e=><li key={`${e.event}-${e.at}`}><strong>{eventLabels[e.event]??e.event}</strong><span>{auditLabel(e, current.requested_by)} · {date(e.at)}</span>{e.reason&&<span>{e.reason}</span>}</li>)}</ol></section>
           </> : <section className="panel placeholder"><h2>Tu flujo está listo para empezar</h2><p>{role==='buyer'?'Creá una solicitud para comparar ofertas.':'Cuando un comprador envíe una solicitud, aparecerá acá al actualizar el tablero.'}</p></section>}
-          <section className="panel"><p className="eyebrow">DATOS · DUCKDB</p><h2>Gasto simulado por proveedor</h2>{!spend.length?<p>Todavía no hay órdenes visibles.</p>:<ul className="quote-list">{spend.map(x=><li key={x.supplier}><strong>{x.supplier}</strong><span>{x.orders} orden(es) · {usd(x.total_cents)}</span></li>)}</ul>}</section>
+          <section className="panel"><p className="eyebrow">DATOS · DUCKDB</p><h2>Gasto simulado por proveedor</h2>{!spend.length?<p>Todavía no hay órdenes visibles.</p>:<ul className="quote-list">{spend.map(x=><li key={`${x.supplier}-${x.currency}`}><strong>{x.supplier}</strong><span>{x.orders} orden(es) · {money(x.total_cents, x.currency)}</span></li>)}</ul>}</section>
         </div>
       </div>}
     </main>

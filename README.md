@@ -56,3 +56,7 @@ Cobertura en `tests/portal.test.mjs`:
 - Despertar no bloqueante del catálogo en `GET /api/auth/session` sin transmitir credenciales.
 - Ausencia de llamadas a un catálogo hardcodeado cuando falta `QUOTES_HEALTH_URL`.
 - Respuesta `503` JSON con `Cache-Control: no-store` cuando `API_ORIGIN` falla.
+
+## Licencia
+
+Este proyecto se distribuye bajo la licencia [MIT](LICENSE).

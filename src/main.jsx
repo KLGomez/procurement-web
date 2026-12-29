@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import { api, createRequest } from './api.mjs';
 import { accountLabel, auditLabel } from './audit.mjs';
 
 const statusLabels = {
@@ -20,22 +21,6 @@ const money = (cents, currency = 'USD') => new Intl.NumberFormat('es-AR', { styl
 const date = value => new Intl.DateTimeFormat('es-AR', { dateStyle:'short', timeStyle:'short' }).format(new Date(value));
 const requestPath = id => '/api/requests/' + encodeURIComponent(id);
 
-async function api(path, options = {}) {
-  const r = await fetch(path, {
-    method: options.body === undefined ? 'GET' : 'POST',
-    credentials: 'same-origin',
-    ...(options.body !== undefined && { headers: {'Content-Type': 'application/json'}, body: JSON.stringify(options.body) }),
-    signal: options.signal,
-  });
-  const result = await r.json().catch(() => {
-    throw new Error(options.body === undefined
-      ? 'El servicio tarda en responder. Volvé a intentar en un momento.'
-      : 'No se pudo confirmar la operación. Actualizá el tablero antes de repetirla.');
-  });
-  if (!r.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Revisá los datos e intentá de nuevo.');
-  return result;
-}
-
 function App() {
   const [auth, setAuth] = useState(null);
   const [records, setRecords] = useState([]);
@@ -44,7 +29,7 @@ function App() {
   const [reason, setReason] = useState('');
   const [running, setRunning] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [slow, setSlow] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const busy = running || loading;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -54,8 +39,9 @@ function App() {
   const waiting = busy || (!auth && !error);
   useEffect(() => {
     if (!waiting) return;
-    const timer = setTimeout(() => setSlow(true), 3000);
-    return () => { clearTimeout(timer); setSlow(false); };
+    const start = performance.now();
+    const timer = setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 1000);
+    return () => { clearInterval(timer); setElapsed(0); };
   }, [waiting]);
 
   useEffect(() => {
@@ -97,7 +83,7 @@ function App() {
   async function submit(e) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const next = await api('/api/requests', {body:{text:f.get('text'),budget_cents:Math.round(Number(f.get('budget'))*100),max_delivery_days:Number(f.get('days'))}});
+    const next = await createRequest(auth.user.id, {text:f.get('text'),budget_cents:Math.round(Number(f.get('budget'))*100),max_delivery_days:Number(f.get('days'))});
     update(next);
     setMessage('Solicitud guardada. Revisá las cotizaciones y la política aplicada.');
   }
@@ -117,17 +103,17 @@ function App() {
       <div className="actions"><span className="pill simulation">Simulación</span>{role && <><span className="identity">{accountLabel(role, auth.user.id, auth.user.name)}</span><button className="quiet" disabled={busy} onClick={()=>run(logout)}>Cerrar sesión</button></>}</div>
     </div></header>
     <main className="shell">
-      <section className="intro"><p className="eyebrow">Demo de portfolio · v0.5.0</p><h1>De la solicitud a la orden</h1><p>Compará cotizaciones, revisá la política y registrá una decisión humana. No se realizan compras reales.</p></section>
-      {slow && waiting && <p className="feedback" role="status">El servicio se está activando. Puede tardar cerca de un minuto. No hace falta repetir la acción.</p>}
+      <section className="intro"><p className="eyebrow">Demo de portfolio · v0.6.0-alpha.1</p><h1>De la solicitud a la orden</h1><p>Compará cotizaciones, revisá la política y registrá una decisión humana. No se realizan compras reales.</p></section>
+      {elapsed >= 3 && waiting && <p className="feedback" role="status">{!auth ? 'Conectando con el servicio' : loading ? 'Cargando el tablero' : 'Procesando la operación'}… <span aria-hidden="true">{elapsed} s. </span>La primera conexión puede tardar más de un minuto. No repitas la acción.</p>}
       {error && <p role="alert" className="feedback err">{error}</p>}{message && <p role="status" className="feedback">{message}</p>}
       {!auth ? (error ? <button className="quiet" onClick={() => window.location.reload()}>Reintentar</button> : <p>Cargando sesión…</p>) : !role ? <section className="panel login"><h2>Ingresá al tablero</h2><p>{auth.mode==='demo'?'Usá dos identidades ficticias para recorrer el flujo sin credenciales.':'Iniciá sesión con tu cuenta de Google habilitada.'}</p>
         <div className="actions">{auth.mode==='demo'?<><button disabled={busy} onClick={()=>run(()=>login('buyer'))}>Entrar como comprador</button><button className="quiet" disabled={busy} onClick={()=>run(()=>login('approver'))}>Entrar como aprobador</button></>:<a className="button" href="/api/auth/google">Continuar con Google</a>}</div>
       </section> : <div className="workspace">
         <aside>
           {role==='buyer' && <section className="panel"><p className="eyebrow">01 · INGRESO</p><h2>Nueva solicitud</h2><form onSubmit={e=>{e.preventDefault();run(()=>submit(e));}}>
-            <label>¿Qué necesitás?<input name="text" required maxLength={300} defaultValue="necesito 20 notebooks"/></label>
-            <div className="fields"><label>Máximo (USD)<input name="budget" type="number" required min="0.01" max="10000000000" step=".01" defaultValue="17000"/></label>
-            <label>Plazo (días)<input name="days" type="number" required min="1" max="365" defaultValue="10"/></label></div>
+            <label>¿Qué necesitás?<input disabled={busy} name="text" required maxLength={300} defaultValue="necesito 20 notebooks"/></label>
+            <div className="fields"><label>Máximo (USD)<input disabled={busy} name="budget" type="number" required min="0.01" max="10000000000" step=".01" defaultValue="17000"/></label>
+            <label>Plazo (días)<input disabled={busy} name="days" type="number" required min="1" max="365" defaultValue="10"/></label></div>
             <button disabled={busy}>Comparar cotizaciones</button>
           </form></section>}
           <section className="panel"><div className="split"><h2>Solicitudes</h2><button className="quiet refresh" disabled={busy} onClick={()=>run(refresh)}>Actualizar</button></div>{loading ? <p>Cargando solicitudes…</p> : !records.length ? <p>No hay solicitudes visibles.</p> : <ul className="record-list">{records.map(r=><li key={r.id}><button className="record" aria-pressed={r.id===current?.id} onClick={()=>{setSelected(r.id);setError('');setMessage('');}}><strong>{r.request.quantity} {r.request.item}</strong><span>{statusLabels[r.status]}</span><small>{r.id.slice(0,8)}</small></button></li>)}</ul>}</section>

@@ -1,6 +1,6 @@
 # Portal de compras
 
-Interfaz React 19 y Vite 7 (v0.5.0) para operar el flujo de solicitudes, comparación de cotizaciones, revisión humana, emisión de órdenes simuladas y auditoría del **Orquestador de compras**. Todos los datos, proveedores y órdenes son sintéticos: no hay ERP ni pagos reales.
+Interfaz React 19 y Vite 7 (v0.6.0-alpha.1) para operar el flujo de solicitudes, comparación de cotizaciones, revisión humana, emisión de órdenes simuladas y auditoría del **Orquestador de compras**. Todos los datos, proveedores y órdenes son sintéticos: no hay ERP ni pagos reales.
 
 ## Requisitos y ejecución local
 
@@ -13,7 +13,7 @@ npm run dev
 
 Abrí `http://127.0.0.1:5173`. `vite.config.js` fija el puerto estricto `5173` y reenvía `/api` a `http://127.0.0.1:8000`. Para recorrer el flujo completo iniciá también [procurement-api](https://github.com/KLGomez/procurement-api) (puerto `8000`) y [procurement-quotes](https://github.com/KLGomez/procurement-quotes) (puerto `8001`).
 
-### Flujo funcional v0.5.0
+### Flujo funcional v0.6.0-alpha.1
 
 1. Iniciar sesión en modo demo (`buyer` o `approver`) o con Google OIDC según lo informado por `GET /api/auth/session`.
 2. Como **comprador**, enviar una solicitud (por ejemplo, `necesito 20 notebooks`, máximo `USD 17000`, plazo `10` días).
@@ -60,3 +60,11 @@ Cobertura en `tests/portal.test.mjs`:
 ## Licencia
 
 Este proyecto se distribuye bajo la licencia [MIT](LICENSE).
+
+## Operación de la alpha 1
+
+Publicar primero la API y luego el portal. Mantener el catálogo v1 y los planes gratuitos. No hay tareas periódicas de activación.
+
+El portal reutiliza una clave UUID por comprador y datos de formulario mientras no recibe confirmación. Tras un corte, repetir con los mismos datos en la misma pestaña, incluso después de recargar. Si se cerró la pestaña o se borró su almacenamiento, revisar el tablero antes de reenviar. Una solicitud confirmada permite otra compra idéntica.
+
+Solo las lecturas admiten un segundo intento ante fallas de red o HTTP 502/503/504. El límite total es 90 segundos para lecturas y 105 para escrituras. Una cancelación del navegador no deshace una operación ya recibida. Usar HTTPS o localhost.
